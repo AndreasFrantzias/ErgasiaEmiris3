@@ -13,6 +13,4 @@ struct Match{
 // Lowe ratio test: keep nearest neighbour if d1 < r * d2
 std::vector<Match> lowe_matches(const std::vector<Keypoint>& query,const std::vector<Keypoint>& dataset,double r);
 
-// Extract SIFT keypoints (max_features = 0 keeps all)
-std::vector<Keypoint> extract_keypoints(const std::string& filename,int max_features);
 

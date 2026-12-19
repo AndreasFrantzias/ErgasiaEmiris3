@@ -26,6 +26,7 @@ vector<vector<float>> kmeans(const vector<vector<float>>& points, int k, int max
         //2: Expectation (Assignment Step)
         // For every point in 'points', find the closest centroid using squared_distance.
         // Update 'assignments[i]'. If the assignment changes, set changed = true.
+        #pragma omp parallel for reduction(||:changed) schedule(static)
         for(size_t i = 0; i < points.size(); ++i) {
             float min_dist = numeric_limits<float>::max();
             int closest_centroid = -1;

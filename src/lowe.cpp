@@ -1,30 +1,7 @@
 #include "matches.hpp"
 #include "image_search/index.hpp"
-#include <filesystem>
-#include <fstream>
-#include <cstdint>
+#include <limits>
 using namespace std;
-
-vector<Keypoint> extract_keypoints(const string& filename,int max_features){
-    cv::Mat img = cv::imread(filename, cv::IMREAD_GRAYSCALE);
-    if (img.empty()) {
-        throw runtime_error("Could not open or find the image: " + filename);
-    }
-    // 0 keeps all keypoints; otherwise keep the strongest max_features by response
-    cv::Ptr<cv::SIFT> sift = cv::SIFT::create(max(0, max_features));
-    vector<cv::KeyPoint> keypoints;
-    cv::Mat descriptors;
-    sift->detectAndCompute(img, cv::noArray(), keypoints, descriptors);
-
-    vector<Keypoint> keypoints_vec(keypoints.size());
-    for (int r = 0; r < descriptors.rows; ++r) {
-        Keypoint& kp = keypoints_vec[r];
-        kp.x = keypoints[r].pt.x;
-        kp.y = keypoints[r].pt.y;
-        kp.descriptor.assign(descriptors.ptr<float>(r), descriptors.ptr<float>(r) + descriptors.cols);
-    }
-    return keypoints_vec;
-}
 
 vector<Match> lowe_matches(const vector<Keypoint>& query,const vector<Keypoint>& dataset,double r){
     vector<Match> matches;

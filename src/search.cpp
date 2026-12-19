@@ -27,8 +27,9 @@ vector<SearchResult> ExactSearch::search(const vector<float>& query, int top_k) 
         }
         results.push_back({image_ids_[i], distance});
     }
+    // ties broken by id, so the exhaustive list (reference for ann_overlap_C) is fully determined
     sort(results.begin(), results.end(), [](const SearchResult& a, const SearchResult& b) {
-        return a.distance < b.distance;
+        return a.distance != b.distance ? a.distance < b.distance : a.image_id < b.image_id;
     });
     results.resize(min(top_k, static_cast<int>(results.size())));
     return results;

@@ -1,156 +1,169 @@
 #include "parse_args.hpp"
+#include <cctype>
+#include <iostream>
+#include <map>
+#include <set>
+#include <vector>
+#include <stdexcept>
 using namespace std;
 
-//extract(-flag <value>) pairs from command line 
-map<string,string> tokenize(int argc, char** argv){
-    map<string,string> tokens;
-
-    for(int i = 1;i < argc;i++){
-        //check if first argument is a flag
+// -flag [value] pairs; a value is anything not starting with '-', or a negative number
+static map<string, string> tokenize(int argc, char** argv, int first) {
+    map<string, string> tokens;
+    for (int i = first; i < argc; i++) {
         string flag = argv[i];
-        if(flag.size() < 2 || flag[0] != '-'){
-            cout<<"invalid flag: "<<flag<<endl;
-            continue;
-        }
-        //check if second argument is a value
+        if (flag.size() < 2 || flag[0] != '-') throw runtime_error("unexpected argument: " + flag);
         string value;
-        //a value is anything not starting with '-', or a negative number like -5 / -.5
-        if(i + 1 < argc && (argv[i + 1][0] != '-' || isdigit((unsigned char)argv[i + 1][1]) || argv[i + 1][1] == '.')){
-            value = argv[i + 1];
-            i++;
-        }
-        //check for duplicate flags
-        if(!tokens.emplace(flag,value).second){
-            cout<<"duplicate flag: "<<flag<<endl;
-            continue;
-        }
+        if (i + 1 < argc && (argv[i + 1][0] != '-' || isdigit((unsigned char)argv[i + 1][1]) || argv[i + 1][1] == '.'))
+            value = argv[++i];
+        if (!tokens.emplace(flag, value).second) throw runtime_error("duplicate flag: " + flag);
     }
     return tokens;
 }
 
-//Helper functions 
-//converts Method enum to string
-const char* method_name(Method m){
-    switch(m){
-        case Method::Exact: return "Exact";
-        case Method::LSH: return "LSH";
-        case Method::Hypercube: return "Hypercube";
-        case Method::IVFFlat: return "IVFFlat";
-        case Method::IVFPQ: return "IVFPQ";
+const char* method_name(Method m) {
+    switch (m) {
+        case Method::Exact: return "exact";
+        case Method::LSH: return "lsh";
+        case Method::Hypercube: return "hypercube";
+        case Method::IVFFlat: return "ivfflat";
+        case Method::IVFPQ: return "ivfpq";
+        default: return "none";
     }
-    return "Unknown method";
 }
 
-//convert string to int(throw exception if invalid)
-int to_int(const std::string& flag,const string& s){
-    size_t pos = 0;
-    int num = 0;
-    try{
-        //starts parsting from position 0
-        num = stoi(s,&pos);
-    }catch(const exception&){
-        pos = 0;  
-    }
-    //check if nothing was read or part of the string was not read
-    if(pos == 0 || pos != s.size()){
-        throw std::runtime_error("invalid value for " + flag + ": " + s);
-    }
-    return num;
+static int to_int(const string& flag, const string& s) {
+    size_t pos = 0; int v = 0;
+    try { v = stoi(s, &pos); } catch (const exception&) { pos = 0; }
+    if (pos == 0 || pos != s.size()) throw runtime_error("invalid value for " + flag + ": '" + s + "'");
+    return v;
 }
 
-//convert strig to double
-double to_double(const std::string& flag,const string& s){
-    size_t pos = 0;
-    double num = 0;
-    try{
-        num = stod(s,&pos);
-    }catch(const exception&){
-        pos = 0;  
-    }
-
-    if(pos == 0 || pos != s.size()){
-        throw std::runtime_error("invalid value for " + flag + ": " + s);
-    }
-    return num;
+static double to_double(const string& flag, const string& s) {
+    size_t pos = 0; double v = 0;
+    try { v = stod(s, &pos); } catch (const exception&) { pos = 0; }
+    if (pos == 0 || pos != s.size()) throw runtime_error("invalid value for " + flag + ": '" + s + "'");
+    return v;
 }
 
-Args parse_args(int argc, char** argv){
-    Args args;
-    map<string,string> tokens = tokenize(argc,argv);
+static void require(const map<string, string>& t, const vector<const char*>& flags, const string& what) {
+    for (const char* f : flags)
+        if (!t.count(f)) throw runtime_error(string("missing required option ") + f + " for " + what);
+}
 
-    //check if all flags are present and have values 
-    for(const char* flag : {"-hp", "-mir", "-split", "-vocab", "-D", "-set", "-o"}){
-        auto it = tokens.find(flag);
-        if(it == tokens.end() || it->second.empty())
-            throw runtime_error(string("missing required option ") + flag);
-    }
-    
-    //parse flags
-    for(auto& [flag,value]:tokens){
-        if(flag == "-hp") args.hp = value;
-        else if(flag == "-mir") args.mir = value;
-        else if(flag == "-split") args.split = value;
-        else if(flag == "-set") args.set = value;
-        else if(flag == "-o") args.output = value;
-        else if(flag == "-vocab") args.vocab = to_int(flag, value);
-        else if(flag == "-S") args.S = to_int(flag, value);
-        else if(flag == "-D") args.D = to_int(flag, value);
-        else if(flag == "-seed") args.seed = to_int(flag, value);
-        else if(flag == "-exact") args.method = Method::Exact;
-        else if(flag == "-lsh") args.method = Method::LSH;
-        else if(flag == "-hypercube") args.method = Method::Hypercube;
-        else if(flag == "-ivfflat") args.method = Method::IVFFlat;
-        else if(flag == "-ivfpq") args.method = Method::IVFPQ;
-        else if(flag == "-L") args.L = to_int(flag, value);
-        else if(flag == "-k") args.k = to_int(flag, value);
-        else if(flag == "-w") args.w = to_double(flag, value);
-        else if(flag == "-probes") args.probes = to_int(flag, value);
-        else if(flag == "-kproj") args.kproj = to_int(flag, value);
-        else if(flag == "-nprobe") args.nprobe = to_int(flag, value);
-        else if(flag == "-nbits") args.nbits = to_int(flag, value);
-        else if(flag == "-M") args.M = to_int(flag, value);
-        else if(flag == "-kclusters") args.kclusters = to_int(flag, value);
-        //adding the new flags for project 2
-        else if(flag == "-C") args.C = to_int(flag, value);
-        else if(flag == "-rho") args.r = to_double(flag, value);
-        else if(flag == "-tau") args.tau = to_double(flag, value);
-        else if(flag == "-p") args.p_ran = to_double(flag, value);
-        else if(flag == "-T") args.T_Ransac = to_int(flag, value);
-        else if(flag == "-adaptive") args.adaptive = to_int(flag, value);
-        else if(flag == "-kp") args.kp = to_int(flag, value);
-        else throw std::runtime_error("unknown flag: " + flag);
+static void check(bool ok, const string& msg) { if (!ok) throw runtime_error(msg); }
+
+Args parse_args(int argc, char** argv) {
+    if (argc < 2) throw runtime_error("usage: verify prepare ... | verify run ...");
+    Args a;
+    a.command = argv[1];
+    map<string, string> t = tokenize(argc, argv, 2);
+
+    // flags that take no value
+    static const set<string> switches = {"-exact", "-lsh", "-hypercube", "-ivfflat", "-ivfpq"};
+    for (auto& [f, v] : t) {
+        if (switches.count(f) && !v.empty()) throw runtime_error(f + " takes no value");
+        if (!switches.count(f) && v.empty()) throw runtime_error("missing value for " + f);
     }
 
-    //IVFFlat and IVFPQ need the number of coarse clusters explicitly
-    bool ivf = (args.method == Method::IVFFlat || args.method == Method::IVFPQ);
-    if(ivf && tokens.find("-kclusters") == tokens.end()){
-        throw runtime_error(string("missing required option -kclusters for ") + method_name(args.method));
+    set<string> allowed;
+    if (a.command == "prepare") {
+        allowed = {"-hp", "-mir", "-split", "-cache", "-S", "-vocab", "-seed", "-device", "-batch-size"};
+        require(t, {"-hp", "-mir", "-split", "-cache"}, "prepare");
+    } else if (a.command == "run") {
+        allowed = {"-cache", "-split", "-set", "-out", "-mode", "-rho", "-tau", "-T", "-p", "-adaptive", "-seed", "-device"};
+        require(t, {"-cache", "-split", "-set", "-out"}, "run");
+    } else {
+        throw runtime_error("unknown command '" + a.command + "' (expected prepare or run)");
     }
-    if(ivf && args.kclusters <= 0){
-        throw runtime_error("-kclusters must be > 0");
+    if (t.count("-mode")) a.mode = t["-mode"];
+    check(a.command == "prepare" || a.mode == "retrieval" || a.mode == "fixed",
+          "-mode must be retrieval or fixed, got '" + a.mode + "'");
+
+    if (a.command == "run" && a.mode == "retrieval") {
+        require(t, {"-repr", "-D"}, "-mode retrieval");
+        allowed.insert({"-repr", "-D", "-C"});
+        int chosen = 0;
+        for (auto [flag, m] : {pair<const char*, Method>{"-exact", Method::Exact}, {"-lsh", Method::LSH},
+                              {"-hypercube", Method::Hypercube}, {"-ivfflat", Method::IVFFlat}, {"-ivfpq", Method::IVFPQ}})
+            if (t.count(flag)) { a.method = m; chosen++; }
+        check(chosen == 1, "give exactly one of -exact, -lsh, -hypercube, -ivfflat, -ivfpq");
+        allowed.insert(string("-") + method_name(a.method));
+        vector<const char*> params;
+        switch (a.method) {
+            case Method::LSH: params = {"-k", "-L", "-w"}; break;
+            case Method::Hypercube: params = {"-k", "-w", "-probes", "-M"}; break;
+            case Method::IVFFlat: params = {"-kclusters", "-nprobe"}; break;
+            case Method::IVFPQ: params = {"-kclusters", "-nprobe", "-m", "-nbits"}; break;
+            default: break;
+        }
+        require(t, params, method_name(a.method));
+        allowed.insert(params.begin(), params.end());
+    }
+    for (auto& [f, v] : t)
+        if (!allowed.count(f)) throw runtime_error("option " + f + " is not valid here");
+
+    for (auto& [f, v] : t) {
+        if (f == "-hp") a.hp = v;
+        else if (f == "-mir") a.mir = v;
+        else if (f == "-split") a.split = v;
+        else if (f == "-cache") a.cache = v;
+        else if (f == "-S") a.S = to_int(f, v);
+        else if (f == "-vocab") a.vocab = to_int(f, v);
+        else if (f == "-seed") a.seed = to_int(f, v);
+        else if (f == "-device") a.device = v;
+        else if (f == "-batch-size") a.batch_size = to_int(f, v);
+        else if (f == "-set") a.set = v;
+        else if (f == "-out") a.out = v;
+        else if (f == "-rho") a.rho = to_double(f, v);
+        else if (f == "-tau") a.tau = to_double(f, v);
+        else if (f == "-T") a.T = to_int(f, v);
+        else if (f == "-p") a.p = to_double(f, v);
+        else if (f == "-adaptive") a.adaptive = to_int(f, v);
+        else if (f == "-repr") a.repr = v;
+        else if (f == "-D") a.D = to_int(f, v);
+        else if (f == "-C") a.C = to_int(f, v);
+        else if (f == "-k") a.k = to_int(f, v);
+        else if (f == "-L") a.L = to_int(f, v);
+        else if (f == "-w") a.w = to_double(f, v);
+        else if (f == "-probes") a.probes = to_int(f, v);
+        else if (f == "-M") a.M = to_int(f, v);
+        else if (f == "-kclusters") a.kclusters = to_int(f, v);
+        else if (f == "-nprobe") a.nprobe = to_int(f, v);
+        else if (f == "-m") a.m = to_int(f, v);
+        else if (f == "-nbits") a.nbits = to_int(f, v);
     }
 
-    //geometric verification parameters
-    if(args.C < 10) throw runtime_error("-C must be >= 10, got " + to_string(args.C));
-    if(!(args.r > 0 && args.r < 1)) throw runtime_error("-rho must be in (0, 1), got " + to_string(args.r));
-    if(!(args.tau > 0)) throw runtime_error("-tau must be > 0, got " + to_string(args.tau));
-    if(args.T_Ransac <= 0) throw runtime_error("-T must be > 0, got " + to_string(args.T_Ransac));
-    if(!(args.p_ran > 0 && args.p_ran < 1)) throw runtime_error("-p must be in (0, 1), got " + to_string(args.p_ran));
-    if(args.adaptive != 0 && args.adaptive != 1) throw runtime_error("-adaptive must be 0 or 1, got " + to_string(args.adaptive));
-    if(args.kp < 0) throw runtime_error("-kp must be >= 0, got " + to_string(args.kp));
-
-    //M default depends on the method, so it can only be set after the loop
-    if(args.M == 0) args.M = (args.method == Method::IVFPQ) ? 16 : 500;
-
-    //IVFPQ(K must be divisible by M)
-    if(args.method == Method::IVFPQ && args.vocab % args.M != 0){
-        throw runtime_error("-vocab must be divisible by -M for IVFPQ");
+    check(a.device == "auto" || a.device == "cpu" || a.device == "cuda", "-device must be auto, cpu or cuda");
+    if (a.command == "prepare") {
+        check(a.S > 0, "-S must be > 0");
+        check(a.vocab > 0, "-vocab must be > 0");
+        check(a.batch_size > 0, "-batch-size must be > 0");
+        return a;
     }
 
-    //-set must have one og two values(validation or test)
-    if(args.set != "validation" && args.set != "test"){
-        throw runtime_error("-set must be validation or test, got '" + args.set + "'");
-    }
+    check(a.set == "validation" || a.set == "test", "-set must be validation or test, got '" + a.set + "'");
+    check(a.rho > 0 && a.rho < 1, "-rho must be in (0, 1)");
+    check(a.tau > 0, "-tau must be > 0");
+    check(a.T > 0, "-T must be > 0");
+    check(a.p > 0 && a.p < 1, "-p must be in (0, 1)");
+    check(a.adaptive == 0 || a.adaptive == 1, "-adaptive must be 0 or 1");
+    if (a.mode == "fixed") return a;
 
-    return args;
+    check(a.repr == "bovw" || a.repr == "dino", "-repr must be bovw or dino");
+    check(a.D >= 0, "-D must be >= 0");
+    check(a.C >= 10, "-C must be >= 10");
+    switch (a.method) {
+        case Method::LSH: check(a.k > 0 && a.L > 0 && a.w > 0, "-k, -L and -w must be > 0"); break;
+        case Method::Hypercube:
+            check(a.k > 0 && a.k <= 62 && a.w > 0 && a.probes > 0 && a.M > 0,
+                  "-k must be in [1, 62] and -w, -probes, -M must be > 0");
+            break;
+        case Method::IVFPQ: check(a.m > 0 && a.nbits > 0 && a.nbits <= 16, "-m must be > 0 and -nbits in [1, 16]"); [[fallthrough]];
+        case Method::IVFFlat:
+            check(a.kclusters > 0 && a.nprobe >= 1 && a.nprobe <= a.kclusters, "need 1 <= nprobe <= kclusters");
+            break;
+        default: break;
+    }
+    return a;
 }

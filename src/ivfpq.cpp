@@ -13,41 +13,47 @@ void IVFPQSearch::build_index(const vector<vector<float>>& dataset, const vector
     }
     d_sub_ = D / M_;
 
-    //1.Coarse Quantization(Train k-means on the original dataset)
-    coarse_centroids_ = kmeans(dataset_, kclusters_, 100, seed_);
+    const vector<vector<float>>& train = training_set(dataset_);
+    if ((size_t)k_sub_ > train.size())
+        throw runtime_error("IVFPQ: 2^nbits = " + to_string(k_sub_) + " sub-centroids but only " +
+                            to_string(train.size()) + " training vectors");
 
-    //2.Assign each point to the closest coarse centroid and compute residuals
-    inverted_lists_.assign(coarse_centroids_.size(), {});
-    vector<vector<float>> residuals(dataset_.size(), vector<float>(D));
-    for (size_t i = 0; i < dataset_.size(); ++i) {
+    auto closest_coarse = [&](const vector<float>& x) {
         int closest = 0;
         float min_dist = numeric_limits<float>::max();
         for (size_t c = 0; c < coarse_centroids_.size(); ++c) {
-            float dist = squared_distance(dataset_[i], coarse_centroids_[c]);
-            if (dist < min_dist) {
-                min_dist = dist;
-                closest = c;
-            }
+            float dist = squared_distance(x, coarse_centroids_[c]);
+            if (dist < min_dist) { min_dist = dist; closest = c; }
         }
-        inverted_lists_[closest].push_back(i);
-        // Compute residual(r = x - q_c(x))
-        for (int j = 0; j < D; ++j) {
-            residuals[i][j] = dataset_[i][j] - coarse_centroids_[closest][j];
-        }
-    }
+        return closest;
+    };
+    auto residual = [&](const vector<float>& x, int c) {
+        vector<float> r(D);
+        for (int j = 0; j < D; ++j) r[j] = x[j] - coarse_centroids_[c][j];
+        return r;
+    };
 
-    //3. Product Quantization: Train k-means on each segment of the residuals
+    //1. Coarse quantizer: k-means on the training vectors
+    coarse_centroids_ = kmeans(train, kclusters_, 100, seed_);
+
+    //2. PQ codebooks: k-means on each segment of the training residuals
+    vector<vector<float>> train_residuals;
+    for (const auto& x : train) train_residuals.push_back(residual(x, closest_coarse(x)));
     sub_centroids_.resize(M_);
     for (int m = 0; m < M_; ++m) {
-        // Extract the m-th segment for all residuals
-        vector<vector<float>> segment_data(residuals.size(), vector<float>(d_sub_));
-        for (size_t i = 0; i < residuals.size(); ++i) {
-            for (int j = 0; j < d_sub_; ++j) {
-                segment_data[i][j] = residuals[i][m * d_sub_ + j];
-            }
-        }
-        // Train k-means for this segment
+        vector<vector<float>> segment_data(train_residuals.size(), vector<float>(d_sub_));
+        for (size_t i = 0; i < train_residuals.size(); ++i)
+            for (int j = 0; j < d_sub_; ++j) segment_data[i][j] = train_residuals[i][m * d_sub_ + j];
         sub_centroids_[m] = kmeans(segment_data, k_sub_, 100, seed_ + m);
+    }
+
+    //3. Inverted lists and residuals of the database vectors
+    inverted_lists_.assign(coarse_centroids_.size(), {});
+    vector<vector<float>> residuals(dataset_.size());
+    for (size_t i = 0; i < dataset_.size(); ++i) {
+        int c = closest_coarse(dataset_[i]);
+        inverted_lists_[c].push_back(i);
+        residuals[i] = residual(dataset_[i], c);
     }
 
     // 4. Encode each residual vector using the sub-centroids

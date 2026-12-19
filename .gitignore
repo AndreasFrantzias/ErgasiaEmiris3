@@ -6,3 +6,6 @@ search
 verify
 /results
 .DS_Store
+runs/
+__pycache__/
+*.tmp

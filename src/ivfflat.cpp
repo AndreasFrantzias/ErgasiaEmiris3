@@ -8,8 +8,8 @@ void IVFFlatSearch::build_index(const vector<vector<float>>& dataset, const vect
     image_ids_ = image_ids;
     if (dataset_.empty()) return;
 
-    //quantizer(run k-means on the database vectors)
-    centroids_ = kmeans(dataset_, kclusters_, 100, seed_);
+    //quantizer: k-means on the training vectors (training split), or on the database if none were given
+    centroids_ = kmeans(training_set(dataset_), kclusters_, 100, seed_);
 
     //assign every point to its closest centroid (inverted lists)
     inverted_lists_.assign(centroids_.size(), {});

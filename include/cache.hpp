@@ -1,6 +1,7 @@
 #pragma once
 #include "matches.hpp"
 #include <cstdint>
+#include <fstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -39,10 +40,11 @@ Matrix read_f32(const std::string& path, size_t cols);
 void write_images_tsv(const std::string& cache_dir, const std::vector<ImageRecord>& images);
 std::vector<ImageRecord> read_images_tsv(const std::string& cache_dir);
 
-// Read-only view of a finished cache, used by `verify run`
+// Read-only view of a finished cache, used by `verify run`.
+// local.f32 can be several GB (25k distractors), so keypoints are read on demand, not loaded.
 class Cache {
 public:
-    // Loads images.tsv and local.f32 and checks that they agree
+    // Loads images.tsv and checks it against the size of local.f32
     explicit Cache(const std::string& dir);
 
     const std::string& dir() const { return dir_; }
@@ -62,5 +64,5 @@ private:
     std::string dir_;
     std::vector<ImageRecord> images_;
     std::unordered_map<std::string, size_t> index_;
-    Matrix local_;
+    mutable std::ifstream local_;
 };

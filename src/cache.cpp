@@ -76,7 +76,12 @@ vector<ImageRecord> read_images_tsv(const string& cache_dir) {
 }
 
 Cache::Cache(const string& dir) : dir_(dir), images_(read_images_tsv(dir)) {
-    local_ = read_f32(dir + "/local.f32", LOCAL_COLS);
+    require_little_endian();
+    string local = dir + "/local.f32";
+    local_.open(local, ios::binary);
+    if (!local_) throw runtime_error("missing cache file " + local + " (run `verify prepare` first)");
+    uint64_t bytes = fs::file_size(local), row_bytes = LOCAL_COLS * sizeof(float);
+    if (bytes % row_bytes != 0) throw runtime_error(local + " is not a whole number of keypoint rows");
     uint64_t expected = 0;
     for (size_t i = 0; i < images_.size(); ++i) {
         const auto& r = images_[i];
@@ -84,9 +89,9 @@ Cache::Cache(const string& dir) : dir_(dir), images_(read_images_tsv(dir)) {
         if (r.start != expected) throw runtime_error("images.tsv: " + r.id + " does not start where the previous image ends");
         expected += r.m;
     }
-    if (expected != local_.rows)
+    if (expected != bytes / row_bytes)
         throw runtime_error("images.tsv lists " + to_string(expected) + " keypoints but local.f32 has " +
-                            to_string(local_.rows) + " rows");
+                            to_string(bytes / row_bytes) + " rows");
 }
 
 size_t Cache::index(const string& id) const {
@@ -102,9 +107,14 @@ string Cache::path(const string& id) const {
 
 vector<Keypoint> Cache::keypoints(const string& id) const {
     const auto& r = images_[index(id)];
+    vector<float> buf((size_t)r.m * LOCAL_COLS);
+    local_.clear();
+    local_.seekg(r.start * LOCAL_COLS * sizeof(float));
+    local_.read(reinterpret_cast<char*>(buf.data()), buf.size() * sizeof(float));
+    if (!local_) throw runtime_error("could not read the keypoints of " + id + " from local.f32");
     vector<Keypoint> kps(r.m);
     for (uint32_t k = 0; k < r.m; ++k) {
-        const float* row = local_.row(r.start + k);
+        const float* row = buf.data() + (size_t)k * LOCAL_COLS;
         kps[k].x = row[0];
         kps[k].y = row[1];
         kps[k].descriptor.assign(row + 4, row + LOCAL_COLS);

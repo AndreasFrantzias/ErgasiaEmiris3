@@ -1,52 +1,39 @@
-#pragma once 
+#pragma once
 #include <string>
-#include <map>
-#include <iostream>
-#include <stdexcept>
-#include <cmath>
-enum class Method{
-    Exact,
-    LSH,
-    Hypercube,
-    IVFFlat,
-    IVFPQ
-};
 
-struct Args{
-    //-hp,-mir,-split,-set,-output
-    std::string hp,mir,split,set,output;
+enum class Method { None, Exact, LSH, Hypercube, IVFFlat, IVFPQ };
 
-    //default values
-    int vocab = 0;
+struct Args {
+    std::string command; // "prepare" or "run"
+
+    // verify prepare
+    std::string hp, mir;
     int S = 500;
-    int D = 0;
+    int vocab = 256;
+    int batch_size = 32;
+
+    // shared
+    std::string split, cache;
     int seed = 1;
-    Method method = Method::Exact;
+    std::string device = "auto"; // auto | cpu | cuda
 
-    //LSH parameters
-    int L = 5, k = 4;
-    double w = 0.05;
+    // verify run
+    std::string set, out;
+    std::string mode = "retrieval"; // retrieval | fixed
+    double rho = 0.8, tau = 3.0, p = 0.99;
+    int T = 2000, adaptive = 1;
 
-    //Hypercube parameters
-    int probes = 10,kproj = 10;
-
-    //IVFFlat and IVFPQ parameters
-    int nprobe = 5;
-    int nbits = 8;
-    int M = 0; //0 = not set(default depends on method)
-    int kclusters = 0;
-    // for project 2
-    int C = 50; // num for solutions , min=10 
-    double r = 0.8; // for lowe 0<r<1
-    double tau=3.0; // Ransac threshold
-    double p_ran = 0.99; // Ransac probability
-    int T_Ransac = 2000; // Ransac max iterations  (int not double)
-    int adaptive = 1; // adaptive Ransac flag
-    int kp = 2000; // max SIFT keypoints per image for matching (strongest), 0 = all
+    // -mode retrieval
+    std::string repr; // bovw | dino
+    int D = -1, C = 50;
+    Method method = Method::None;
+    int k = 0, L = 0;        // LSH (-k -L -w), Hypercube (-k bits)
+    double w = 0;            // LSH / Hypercube bucket width
+    int probes = 0, M = 0;   // Hypercube
+    int kclusters = 0, nprobe = 0, m = 0, nbits = 0; // IVFFlat / IVFPQ
 };
 
-//converts Method enum to string (used as <METHOD NAME> in the output file)
 const char* method_name(Method m);
 
-//parses arguments from command line
+// ./verify prepare ... | ./verify run ...  (throws std::runtime_error on bad input)
 Args parse_args(int argc, char** argv);

@@ -24,6 +24,16 @@ public:
 
     // Search for the top_k nearest neighbors of the query vector
     virtual std::vector<SearchResult> search(const std::vector<float>& query, int top_k = 10) = 0;
+
+    // Vectors to train codebooks on (IVF centroids, PQ sub-centroids). Call before build_index.
+    // Empty = train on the database itself.
+    void set_training(const std::vector<std::vector<float>>& training) { training_ = training; }
+
+protected:
+    std::vector<std::vector<float>> training_;
+    const std::vector<std::vector<float>>& training_set(const std::vector<std::vector<float>>& dataset) const {
+        return training_.empty() ? dataset : training_;
+    }
 };
 
 // Exact Search (Brute Force) Implementation
