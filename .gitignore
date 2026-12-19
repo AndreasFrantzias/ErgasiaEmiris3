@@ -1,0 +1,8 @@
+/dataset
+*.pdf
+build
+cache/
+search
+verify
+/results
+.DS_Store
