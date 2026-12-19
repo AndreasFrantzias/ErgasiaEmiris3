@@ -42,9 +42,12 @@ build/%.o: src/%.cpp | build
 build:
 	mkdir -p build
 
+test: tests/test_cache.cpp src/cache.cpp | build
+	$(CXX) -std=c++17 -Wall -Iinclude $^ -o build/test_cache && ./build/test_cache
+
 clean:
 	rm -rf build search verify
 
 -include $(wildcard build/*.d)
 
-.PHONY: all clean
+.PHONY: all clean test

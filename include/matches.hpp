@@ -16,5 +16,3 @@ std::vector<Match> lowe_matches(const std::vector<Keypoint>& query,const std::ve
 // Extract SIFT keypoints (max_features = 0 keeps all)
 std::vector<Keypoint> extract_keypoints(const std::string& filename,int max_features);
 
-// Load keypoints from cache or extract and cache them
-std::vector<Keypoint> load_keypoints(const std::string& id,const std::string& filename,int max_features);

@@ -1,5 +1,4 @@
 #include "matches.hpp"
-#include "cache.hpp"
 #include "image_search/index.hpp"
 #include <filesystem>
 #include <fstream>
@@ -25,47 +24,6 @@ vector<Keypoint> extract_keypoints(const string& filename,int max_features){
         kp.descriptor.assign(descriptors.ptr<float>(r), descriptors.ptr<float>(r) + descriptors.cols);
     }
     return keypoints_vec;
-}
-
-// File format: [count] then for every keypoint [x][y][128 floats]
-vector<Keypoint> load_keypoints(const string& id,const string& filename,int max_features){
-    string name = id;
-    replace(name.begin(), name.end(), '/', '_'); // v_bird/2 -> v_bird_2
-    filesystem::path path = filesystem::path(CACHE_DIR) / ("keypoints_N" + to_string(max_features)) / (name + ".bin");
-
-    ifstream in(path, ios::binary);
-    if (in) {
-        uint32_t n;
-        in.read(reinterpret_cast<char*>(&n), sizeof(n));
-        vector<Keypoint> kps(n);
-        for (auto& kp : kps) {
-            in.read(reinterpret_cast<char*>(&kp.x), sizeof(double));
-            in.read(reinterpret_cast<char*>(&kp.y), sizeof(double));
-            kp.descriptor.resize(128);
-            in.read(reinterpret_cast<char*>(kp.descriptor.data()), 128 * sizeof(float));
-        }
-        if (in) return kps;
-        cerr << "Warning: corrupted keypoint cache " << path << ", recomputing" << endl;
-    }
-
-    vector<Keypoint> kps = extract_keypoints(filename, max_features);
-    filesystem::create_directories(path.parent_path());
-    // write atomically via a temp file
-    filesystem::path tmp = path;
-    tmp += ".tmp";
-    {
-        ofstream out(tmp, ios::binary);
-        uint32_t n = kps.size();
-        out.write(reinterpret_cast<const char*>(&n), sizeof(n));
-        for (const auto& kp : kps) {
-            out.write(reinterpret_cast<const char*>(&kp.x), sizeof(double));
-            out.write(reinterpret_cast<const char*>(&kp.y), sizeof(double));
-            out.write(reinterpret_cast<const char*>(kp.descriptor.data()), 128 * sizeof(float));
-        }
-        if (!out) throw runtime_error("could not write keypoint cache " + tmp.string());
-    }
-    filesystem::rename(tmp, path);
-    return kps;
 }
 
 vector<Match> lowe_matches(const vector<Keypoint>& query,const vector<Keypoint>& dataset,double r){
