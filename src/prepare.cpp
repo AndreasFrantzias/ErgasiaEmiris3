@@ -14,6 +14,7 @@ using namespace std;
 namespace fs = filesystem;
 
 using Clock = chrono::steady_clock;
+// seconds elapsed since the given time point
 static double secs(Clock::time_point a) { return chrono::duration<double>(Clock::now() - a).count(); }
 
 // MIRFlickr images im<N>.jpg in ascending N, so "the first D distractors" is the same list for every system
@@ -32,6 +33,7 @@ static vector<Image> list_mirflickr(const string& dir) {
     return out;
 }
 
+// all 6 images of each requested HPatches sequence, in order; errors if a sequence is not complete
 static vector<Image> hpatches_images(const string& hp, const vector<string>& seqs) {
     vector<Image> out;
     for (const auto& seq : seqs) {
@@ -42,6 +44,8 @@ static vector<Image> hpatches_images(const string& hp, const vector<string>& seq
     return out;
 }
 
+// full prepare pipeline: train BoVW vocabulary on the training RootSIFT, extract and stream local
+// features + BoVW histograms for every image, then run DINO; writes all cache files (see cache.hpp)
 void run_prepare(const Args& args) {
     auto t_all = Clock::now();
     fs::create_directories(args.cache);
