@@ -1,15 +1,14 @@
-// RANSAC homography estimation: repeatedly fit H from 4 random matches, keep the model with the
-// most inliers (reprojection error < tau), then refit on all inliers. See ransac_homography.
+// RANSAC homography estimation
 #include "ransac.hpp"
 using namespace std;
 
-// height of triangle abc over its longest side; also returns that longest side length.
-// Small height means the three points are nearly collinear.
+// height of triangle abc over its longest side
 static double triangle_height(const Point& a, const Point& b, const Point& c, double& longest) {
     // height over the longest side = 2 * area / longest side
     double ab = hypot(b.x - a.x, b.y - a.y);
     double bc = hypot(c.x - b.x, c.y - b.y);
     double ca = hypot(a.x - c.x, a.y - c.y);
+    //small height means the three points are nearly collinear
     longest = max({ab, bc, ca});
     double twice_area = abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
     return longest > 0 ? twice_area / longest : 0.0;
@@ -35,7 +34,7 @@ static bool degenerate_in_image(const array<Point,4>& pts) {
     return false;
 }
 
-// a sample is degenerate if it is degenerate in either image (no reliable homography from it)
+//a saample is degenerate if it is degenerate in either image (no reliable homography from it)
 bool is_degenerate(const array<Point,4>& src, const array<Point,4>& dst) {
     return degenerate_in_image(src) || degenerate_in_image(dst);
 }
@@ -48,7 +47,7 @@ double compute_median(vector<double> v) {
     return (n % 2 == 1) ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2.0;
 }
 
-// distance in pixels between H*src (dehomogenized) and dst; inf if the point maps to infinity
+//distnce in pixels between H*src (dehomogenized) and dst
 double reprojection_error(const Point& src, const Point& dst, const Homography& H) {
     double a = H(0,0)*src.x + H(0,1)*src.y + H(0,2);
     double b = H(1,0)*src.x + H(1,1)*src.y + H(1,2);
@@ -75,9 +74,6 @@ static void collect_inliers(const vector<Point>& src, const vector<Point>& dst, 
 }
 
 // Estimate the query->candidate homography from the given matches.
-//   tau      inlier threshold (reprojection error in pixels)
-//   T_max    maximum iterations; p, adaptive: optional early stop (see below)
-// Returns the refitted model, its inliers and their errors; success=false if none is found.
 GeometricResult ransac_homography(const vector<Match>& matches,
                                   const vector<Keypoint>& qkps,
                                   const vector<Keypoint>& ckps,
@@ -134,7 +130,7 @@ GeometricResult ransac_homography(const vector<Match>& matches,
             best_indices = indices;
         }
 
-        // adaptive stop: shrink the iteration budget as the best inlier ratio w grows.
+        // adaptive stop
         // T = log(1 - p) / log(1 - w^4) iterations give probability p of hitting an all-inlier sample.
         if (adaptive && best_count > 0) {
             double w = (double)best_count / M;

@@ -1,5 +1,4 @@
-// Command-line parsing for `verify prepare ...` and `verify run ...`. Validates which flags are
-// allowed for the command/mode/method, converts and range-checks every value, and fills an Args.
+// Command-line parsing for `verify prepare ...` and `verify run ...`
 #include "parse_args.hpp"
 #include <cctype>
 #include <iostream>
@@ -23,7 +22,7 @@ static map<string, string> tokenize(int argc, char** argv, int first) {
     return tokens;
 }
 
-// flag spelling of a search method, e.g. Method::LSH -> "lsh"
+// flag spelling of a search method(Method::LSH -> "lsh")
 const char* method_name(Method m) {
     switch (m) {
         case Method::Exact: return "exact";
@@ -35,7 +34,7 @@ const char* method_name(Method m) {
     }
 }
 
-// parse s as an int, requiring the whole string to be consumed (rejects "3x", "", etc.)
+// parse s as an int
 static int to_int(const string& flag, const string& s) {
     size_t pos = 0; int v = 0;
     try { v = stoi(s, &pos); } catch (const exception&) { pos = 0; }
@@ -43,7 +42,7 @@ static int to_int(const string& flag, const string& s) {
     return v;
 }
 
-// parse s as a double, requiring the whole string to be consumed
+// parse s as a double
 static double to_double(const string& flag, const string& s) {
     size_t pos = 0; double v = 0;
     try { v = stod(s, &pos); } catch (const exception&) { pos = 0; }
@@ -51,13 +50,13 @@ static double to_double(const string& flag, const string& s) {
     return v;
 }
 
-// throw unless every flag in `flags` is present (what names the context for the error message)
+// throw unless every flag in `flags` is present 
 static void require(const map<string, string>& t, const vector<const char*>& flags, const string& what) {
     for (const char* f : flags)
         if (!t.count(f)) throw runtime_error(string("missing required option ") + f + " for " + what);
 }
 
-// throw msg unless ok (used for the value range checks below)
+// throw msg unless ok 
 static void check(bool ok, const string& msg) { if (!ok) throw runtime_error(msg); }
 
 Args parse_args(int argc, char** argv) {
@@ -144,7 +143,7 @@ Args parse_args(int argc, char** argv) {
         else if (f == "-nbits") a.nbits = to_int(f, v);
     }
 
-    // range / consistency checks on the collected values (specific to command, mode and method)
+    // range / consistency checks on the colleected values 
     check(a.device == "auto" || a.device == "cpu" || a.device == "cuda", "-device must be auto, cpu or cuda");
     if (a.command == "prepare") {
         check(a.S > 0, "-S must be > 0");
