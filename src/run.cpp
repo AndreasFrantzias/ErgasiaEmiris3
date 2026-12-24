@@ -1,5 +1,4 @@
 // verify run: retrieval (index -> C candidates -> both matchers -> RANSAC -> re-rank)
-// or fixed (the 115 known (I1, Ij) pairs -> both matchers -> RANSAC -> compare with H_GT).
 #include "verify.hpp"
 #include "image_search/search.hpp"
 #include "image_search/split.hpp"
@@ -36,7 +35,6 @@ static string na(double v, bool defined) {
 }
 
 //matching
-// one row of classic.tsv / lg.tsv: query  target  K  ms  then K pairs of (query_idx  target_idx)
 static void write_matches(ofstream& out, const Pair& p, const PairMatches& pm) {
     out << p.q << '\t' << p.t << '\t' << pm.matches.size() << '\t' << fixed << setprecision(3) << pm.ms;
     out.unsetf(ios::floatfield);
@@ -44,7 +42,7 @@ static void write_matches(ofstream& out, const Pair& p, const PairMatches& pm) {
     out << '\n';
 }
 
-// Classic matcher (ratio test) for every pair; also writes classic.tsv
+// Classic matcher (ratio test) for every pair
 static MatchTable classic_matches(const Cache& cache, const vector<Pair>& pairs, double rho, const string& path) {
     ofstream out(path);
     MatchTable table;
@@ -61,10 +59,11 @@ static MatchTable classic_matches(const Cache& cache, const vector<Pair>& pairs,
         table[{p.q, p.t}] = move(pm);
     }
     if (!out) throw runtime_error("could not write " + path);
+    //write classic.tsv
     return table;
 }
 
-//reads classic.tsv / lg.tsv: exactly one record per requested pair, indices within each image's points
+//reads classic.tsv / lg.tsv
 static MatchTable read_matches(const Cache& cache, const vector<Pair>& pairs, const string& path) {
     set<pair<string, string>> requested;
     for (const Pair& p : pairs) requested.insert({p.q, p.t});
@@ -99,14 +98,14 @@ static MatchTable read_matches(const Cache& cache, const vector<Pair>& pairs, co
     return table;
 }
 
-// pairs.tsv (input to the LightGlue step): query  target  rank, one line per pair
+// pairs.tsv (input to the LightGlue step)
 static void write_pairs(const vector<Pair>& pairs, const string& path) {
     ofstream out(path);
     for (const Pair& p : pairs) out << p.q << '\t' << p.t << '\t' << p.rank << '\n';
     if (!out) throw runtime_error("could not write " + path);
 }
 
-// classic.tsv in C++, lg.tsv through neural.py; returns {classic, lightglue}
+//classsic.tsv in C++
 static array<MatchTable, 2> match_all(const Cache& cache, const vector<Pair>& pairs, const Args& a) {
     write_pairs(pairs, a.out + "/pairs.tsv");
     cout << "Classic matcher on " << pairs.size() << " pairs..." << endl;
@@ -155,11 +154,10 @@ static void run_fixed(const Cache& cache, const vector<string>& seqs, const Args
         for (int j = 2; j <= 6; ++j) pairs.push_back({seq + "/1", seq + "/" + to_string(j), j - 1});
     auto tables = match_all(cache, pairs, a);
 
-    // summary-fixed.tsv: set  matcher  mean(gt_frac)  mean(est_frac)  mean(corner_err)  success_rate
+    // summary-fixed.tsv
     ofstream summary(a.out + "/summary-fixed.tsv");
     for (int mi = 0; mi < 2; ++mi) {
-        // results-<matcher>.tsv, one row per pair: query target M gt_matches gt_frac inliers est_frac
-        //   ransac_success corner_err corner_ok(<5px) matcher_ms ransac_ms
+        // results-<matcher>.tsv
         ofstream out(a.out + "/results-" + (mi == 0 ? string("classic") : string("lg")) + ".tsv");
         double sum_gt = 0, sum_est = 0, sum_corner = 0;
         int n_gt = 0, n_est = 0, n_corner = 0, successes = 0;
@@ -230,7 +228,7 @@ static void run_retrieval(const Cache& cache, const Split& split, const vector<s
         throw runtime_error("-m " + to_string(a.m) + " must divide the vector dimension " + to_string(dim));
     auto vec = [&](const string& id) { const float* r = G.row(cache.index(id)); return vector<float>(r, r + dim); };
 
-    // database: the 5 relevant shots of every evaluation sequence + the first D usable distractors
+    // database(5 shots + D distractors)
     vector<string> queries, db_ids;
     map<string, vector<string>> relevant;
     for (const auto& seq : seqs) {
@@ -283,13 +281,10 @@ static void run_retrieval(const Cache& cache, const Split& split, const vector<s
     auto tables = match_all(cache, pairs, a);
 
     // 3. RANSAC + re-ranking per matcher
-    // queries.tsv, one row per (query, matcher): query matcher n_cands recall_C overlap
-    //   R5/R10/mAP before re-ranking, R5/R10/mAP after, then search/match/verify/total ms
     ofstream qout(a.out + "/queries.tsv");
     ofstream summary(a.out + "/summary-retrieval.tsv");
     for (int mi = 0; mi < 2; ++mi) {
-        // results-<matcher>.tsv, one row per candidate: query cand rank_before rank_after matches
-        //   ransac_success inliers median_error
+        // results-<matcher>.tsv
         ofstream out(a.out + "/results-" + (mi == 0 ? string("classic") : string("lg")) + ".tsv");
         Totals tot;
         for (const auto& q : queries) {
@@ -339,8 +334,8 @@ static void run_retrieval(const Cache& cache, const Split& split, const vector<s
             tot.short_queries += (int)ids.size() < a.C;
         }
         double n = max<size_t>(queries.size(), 1);
-        // set D_requested D_actual index repr matcher | means: R5/R10/mAP before, after, recall_C, overlap |
-        // queries with < C candidates | mean ms: search match verify total | index build ms
+        // set D_requested D_actual index repr matcher 
+        // queries with < C candidates 
         summary << a.set << '\t' << a.D << '\t' << actual_D << '\t' << method_name(a.method) << '\t' << a.repr << '\t'
                 << MATCHERS[mi];
         for (double v : {tot.r5b, tot.r10b, tot.apb, tot.r5a, tot.r10a, tot.apa, tot.recall_c, tot.overlap}) summary << '\t' << na(v / n, true);
