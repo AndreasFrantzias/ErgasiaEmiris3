@@ -1,3 +1,5 @@
+// Command-line parsing for `verify prepare ...` and `verify run ...`. Validates which flags are
+// allowed for the command/mode/method, converts and range-checks every value, and fills an Args.
 #include "parse_args.hpp"
 #include <cctype>
 #include <iostream>
@@ -7,7 +9,7 @@
 #include <stdexcept>
 using namespace std;
 
-// -flag [value] pairs; a value is anything not starting with '-', or a negative number
+// -flag [value] pairs; a value is anything not starting with '-', or a negative number (e.g. -5, -.5)
 static map<string, string> tokenize(int argc, char** argv, int first) {
     map<string, string> tokens;
     for (int i = first; i < argc; i++) {
@@ -21,6 +23,7 @@ static map<string, string> tokenize(int argc, char** argv, int first) {
     return tokens;
 }
 
+// flag spelling of a search method, e.g. Method::LSH -> "lsh"
 const char* method_name(Method m) {
     switch (m) {
         case Method::Exact: return "exact";
@@ -32,6 +35,7 @@ const char* method_name(Method m) {
     }
 }
 
+// parse s as an int, requiring the whole string to be consumed (rejects "3x", "", etc.)
 static int to_int(const string& flag, const string& s) {
     size_t pos = 0; int v = 0;
     try { v = stoi(s, &pos); } catch (const exception&) { pos = 0; }
@@ -39,6 +43,7 @@ static int to_int(const string& flag, const string& s) {
     return v;
 }
 
+// parse s as a double, requiring the whole string to be consumed
 static double to_double(const string& flag, const string& s) {
     size_t pos = 0; double v = 0;
     try { v = stod(s, &pos); } catch (const exception&) { pos = 0; }
@@ -46,11 +51,13 @@ static double to_double(const string& flag, const string& s) {
     return v;
 }
 
+// throw unless every flag in `flags` is present (what names the context for the error message)
 static void require(const map<string, string>& t, const vector<const char*>& flags, const string& what) {
     for (const char* f : flags)
         if (!t.count(f)) throw runtime_error(string("missing required option ") + f + " for " + what);
 }
 
+// throw msg unless ok (used for the value range checks below)
 static void check(bool ok, const string& msg) { if (!ok) throw runtime_error(msg); }
 
 Args parse_args(int argc, char** argv) {
@@ -66,6 +73,7 @@ Args parse_args(int argc, char** argv) {
         if (!switches.count(f) && v.empty()) throw runtime_error("missing value for " + f);
     }
 
+    // the set of flags valid for this command (extended below for run/retrieval and per method)
     set<string> allowed;
     if (a.command == "prepare") {
         allowed = {"-hp", "-mir", "-split", "-cache", "-S", "-vocab", "-seed", "-device", "-batch-size"};
@@ -80,6 +88,7 @@ Args parse_args(int argc, char** argv) {
     check(a.command == "prepare" || a.mode == "retrieval" || a.mode == "fixed",
           "-mode must be retrieval or fixed, got '" + a.mode + "'");
 
+    // retrieval mode needs a representation and exactly one search method, each with its own params
     if (a.command == "run" && a.mode == "retrieval") {
         require(t, {"-repr", "-D"}, "-mode retrieval");
         allowed.insert({"-repr", "-D", "-C"});
@@ -103,6 +112,7 @@ Args parse_args(int argc, char** argv) {
     for (auto& [f, v] : t)
         if (!allowed.count(f)) throw runtime_error("option " + f + " is not valid here");
 
+    // store each flag's value into the matching Args field
     for (auto& [f, v] : t) {
         if (f == "-hp") a.hp = v;
         else if (f == "-mir") a.mir = v;
@@ -134,6 +144,7 @@ Args parse_args(int argc, char** argv) {
         else if (f == "-nbits") a.nbits = to_int(f, v);
     }
 
+    // range / consistency checks on the collected values (specific to command, mode and method)
     check(a.device == "auto" || a.device == "cpu" || a.device == "cuda", "-device must be auto, cpu or cuda");
     if (a.command == "prepare") {
         check(a.S > 0, "-S must be > 0");

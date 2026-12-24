@@ -1,5 +1,6 @@
 #include "dlt.hpp"
 
+// Hartley normalization
 bool normalize_points(const std::vector<Point>& pts, std::vector<Point>& out, Eigen::Matrix3d& T) {
     int n = pts.size();
     double mean_x = 0.0, mean_y = 0.0;
@@ -30,8 +31,9 @@ bool normalize_points(const std::vector<Point>& pts, std::vector<Point>& out, Ei
     return true;
 }
 
+// Build the 2n x 9 DLT matrix (solve A h = 0 for the 9 entries of H)
 bool solve_homography(const std::vector<Point>& src, const std::vector<Point>& dst, Homography& H) {
-    // solve Ah = 0 via SVD
+    // each correspondence contributes 2 rows; h is recovered as the nullspace of A
     int n = src.size();
     Eigen::MatrixXd A(2 * n, 9);
     for (int i = 0; i < n; i++) {
@@ -48,13 +50,14 @@ bool solve_homography(const std::vector<Point>& src, const std::vector<Point>& d
     }
     // full V needed when n=4 (A is 8x9)
     Eigen::JacobiSVD<Eigen::MatrixXd> svd(A, Eigen::ComputeFullV);
-    Eigen::VectorXd h = svd.matrixV().col(8);
+    Eigen::VectorXd h = svd.matrixV().col(8); // nullspace = right singular vector of smallest singular value
     H << h(0), h(1), h(2),
          h(3), h(4), h(5),
          h(6), h(7), h(8);
     return H.allFinite();
 }
 
+// reject non-finite or near-singular homographies 
 bool valid_homography(const Homography& H) {
     if (!H.allFinite()) return false;
     Eigen::JacobiSVD<Homography> svd(H);
@@ -63,18 +66,20 @@ bool valid_homography(const Homography& H) {
     return s(2) / s(0) > 1e-8; // reject nearly singular matrices
 }
 
+// full normalized-DLT pipeline
 bool normalize_dlt(const std::vector<Point>& src, const std::vector<Point>& dst, Homography& H) {
-    if (src.size() < 4 || src.size() != dst.size()) return false;
+    if (src.size() < 4 || src.size() != dst.size()) return false; // need >= 4 correspondences
     std::vector<Point> norm_src, norm_dst;
     Eigen::Matrix3d T_src, T_dst;
-
+    
     if (!normalize_points(src, norm_src, T_src)) return false;
     if (!normalize_points(dst, norm_dst, T_dst)) return false;
-
+    
+    // undo the normalization, then scale H to unit Frobenius norm. False if it cannot be estimated.
     Homography H_n;
     if (!solve_homography(norm_src, norm_dst, H_n)) return false;
 
-    // denormalize
+    // denormalize: map back to pixel coordinates (H_n works on normalized points)
     H = T_dst.inverse() * H_n * T_src;
     double norm = H.norm();
     if (!std::isfinite(norm) || norm < 1e-12) return false;

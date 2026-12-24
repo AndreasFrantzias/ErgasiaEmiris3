@@ -21,12 +21,13 @@ namespace fs = filesystem;
 using Clock = chrono::steady_clock;
 static double ms_since(Clock::time_point a) { return chrono::duration<double, milli>(Clock::now() - a).count(); }
 
-struct Pair { string q, t; int rank; };
-struct PairMatches { double ms = 0; vector<Match> matches; };
-using MatchTable = map<pair<string, string>, PairMatches>;
+struct Pair { string q, t; int rank; }; // a query/target pair and the target's rank in the candidate list
+struct PairMatches { double ms = 0; vector<Match> matches; }; // matcher result for one pair (+ its time)
+using MatchTable = map<pair<string, string>, PairMatches>; // matches keyed by (query, target)
 
 static const char* MATCHERS[2] = {"classic", "lightglue"};
 
+// format v for a TSV cell, or "NA" when the value is undefined for this row
 static string na(double v, bool defined) {
     if (!defined) return "NA";
     ostringstream s;
@@ -34,7 +35,8 @@ static string na(double v, bool defined) {
     return s.str();
 }
 
-//matching 
+//matching
+// one row of classic.tsv / lg.tsv: query  target  K  ms  then K pairs of (query_idx  target_idx)
 static void write_matches(ofstream& out, const Pair& p, const PairMatches& pm) {
     out << p.q << '\t' << p.t << '\t' << pm.matches.size() << '\t' << fixed << setprecision(3) << pm.ms;
     out.unsetf(ios::floatfield);
@@ -97,6 +99,7 @@ static MatchTable read_matches(const Cache& cache, const vector<Pair>& pairs, co
     return table;
 }
 
+// pairs.tsv (input to the LightGlue step): query  target  rank, one line per pair
 static void write_pairs(const vector<Pair>& pairs, const string& path) {
     ofstream out(path);
     for (const Pair& p : pairs) out << p.q << '\t' << p.t << '\t' << p.rank << '\n';
@@ -152,8 +155,11 @@ static void run_fixed(const Cache& cache, const vector<string>& seqs, const Args
         for (int j = 2; j <= 6; ++j) pairs.push_back({seq + "/1", seq + "/" + to_string(j), j - 1});
     auto tables = match_all(cache, pairs, a);
 
+    // summary-fixed.tsv: set  matcher  mean(gt_frac)  mean(est_frac)  mean(corner_err)  success_rate
     ofstream summary(a.out + "/summary-fixed.tsv");
     for (int mi = 0; mi < 2; ++mi) {
+        // results-<matcher>.tsv, one row per pair: query target M gt_matches gt_frac inliers est_frac
+        //   ransac_success corner_err corner_ok(<5px) matcher_ms ransac_ms
         ofstream out(a.out + "/results-" + (mi == 0 ? string("classic") : string("lg")) + ".tsv");
         double sum_gt = 0, sum_est = 0, sum_corner = 0;
         int n_gt = 0, n_est = 0, n_corner = 0, successes = 0;
@@ -277,9 +283,13 @@ static void run_retrieval(const Cache& cache, const Split& split, const vector<s
     auto tables = match_all(cache, pairs, a);
 
     // 3. RANSAC + re-ranking per matcher
+    // queries.tsv, one row per (query, matcher): query matcher n_cands recall_C overlap
+    //   R5/R10/mAP before re-ranking, R5/R10/mAP after, then search/match/verify/total ms
     ofstream qout(a.out + "/queries.tsv");
     ofstream summary(a.out + "/summary-retrieval.tsv");
     for (int mi = 0; mi < 2; ++mi) {
+        // results-<matcher>.tsv, one row per candidate: query cand rank_before rank_after matches
+        //   ransac_success inliers median_error
         ofstream out(a.out + "/results-" + (mi == 0 ? string("classic") : string("lg")) + ".tsv");
         Totals tot;
         for (const auto& q : queries) {

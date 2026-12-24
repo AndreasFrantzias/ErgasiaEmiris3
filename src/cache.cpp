@@ -1,3 +1,4 @@
+// Reads the prepare-stage cache(images.tsv (one row per image) + .f32)
 #include "cache.hpp"
 #include <cstring>
 #include <filesystem>
@@ -8,12 +9,14 @@
 using namespace std;
 namespace fs = filesystem;
 
+// the .f32 blobs are written/read as raw bytes
 static void require_little_endian() {
     uint16_t x = 1;
     if (*reinterpret_cast<uint8_t*>(&x) != 1)
         throw runtime_error(".f32 files are little-endian; big-endian hosts are not supported");
 }
 
+// write to a .tmp then rename
 static void atomic_write(const string& path, const string& bytes) {
     if (fs::path(path).has_parent_path()) fs::create_directories(fs::path(path).parent_path());
     string tmp = path + ".tmp";
@@ -25,14 +28,16 @@ static void atomic_write(const string& path, const string& bytes) {
     fs::rename(tmp, path);
 }
 
+//dump a rows x cols float matrix as raw bytes
 void write_f32(const string& path, const float* data, size_t rows, size_t cols) {
     require_little_endian();
     atomic_write(path, string(reinterpret_cast<const char*>(data), rows * cols * sizeof(float)));
 }
 
+//load a .f32 blob as a matrix
 Matrix read_f32(const string& path, size_t cols) {
     require_little_endian();
-    ifstream in(path, ios::binary | ios::ate);
+    ifstream in(path, ios::binary | ios::ate); // open at the end to read the size
     if (!in) throw runtime_error("missing cache file " + path + " (run `verify prepare` first)");
     size_t bytes = in.tellg();
     if (cols == 0 || bytes % (cols * sizeof(float)) != 0)
@@ -48,6 +53,7 @@ Matrix read_f32(const string& path, size_t cols) {
     return m;
 }
 
+// (start = first keypoint row of this image in local.f32, m = number of its keypoints)
 void write_images_tsv(const string& cache_dir, const vector<ImageRecord>& images) {
     ostringstream s;
     for (const auto& r : images)
@@ -55,6 +61,7 @@ void write_images_tsv(const string& cache_dir, const vector<ImageRecord>& images
     atomic_write(cache_dir + "/images.tsv", s.str());
 }
 
+// parse images.tsv back into records (same column order as write_images_tsv)
 vector<ImageRecord> read_images_tsv(const string& cache_dir) {
     string path = cache_dir + "/images.tsv";
     ifstream in(path);
@@ -75,6 +82,7 @@ vector<ImageRecord> read_images_tsv(const string& cache_dir) {
     return images;
 }
 
+// open the cache and validate its invariants up front
 Cache::Cache(const string& dir) : dir_(dir), images_(read_images_tsv(dir)) {
     require_little_endian();
     string local = dir + "/local.f32";
@@ -82,7 +90,7 @@ Cache::Cache(const string& dir) : dir_(dir), images_(read_images_tsv(dir)) {
     if (!local_) throw runtime_error("missing cache file " + local + " (run `verify prepare` first)");
     uint64_t bytes = fs::file_size(local), row_bytes = LOCAL_COLS * sizeof(float);
     if (bytes % row_bytes != 0) throw runtime_error(local + " is not a whole number of keypoint rows");
-    uint64_t expected = 0;
+    uint64_t expected = 0; // where the next image's rows must start if ranges are back-to-back
     for (size_t i = 0; i < images_.size(); ++i) {
         const auto& r = images_[i];
         if (!index_.emplace(r.id, i).second) throw runtime_error("duplicate image id " + r.id);
@@ -94,25 +102,29 @@ Cache::Cache(const string& dir) : dir_(dir), images_(read_images_tsv(dir)) {
                             to_string(bytes / row_bytes) + " rows");
 }
 
+//row of an image in images_ / local.f32, by id
 size_t Cache::index(const string& id) const {
     auto it = index_.find(id);
     if (it == index_.end()) throw runtime_error("unknown image id " + id);
     return it->second;
 }
 
+//absolute path to the image file
 string Cache::path(const string& id) const {
     fs::path p = images_[index(id)].path;
     return (p.is_absolute() ? p : fs::path(dir_) / p).string();
 }
 
+//read one image's keypoints straight from local.f32 
 vector<Keypoint> Cache::keypoints(const string& id) const {
     const auto& r = images_[index(id)];
     vector<float> buf((size_t)r.m * LOCAL_COLS);
-    local_.clear();
+    local_.clear(); // drop any eof/fail flag left by a previous read
     local_.seekg(r.start * LOCAL_COLS * sizeof(float));
     local_.read(reinterpret_cast<char*>(buf.data()), buf.size() * sizeof(float));
     if (!local_) throw runtime_error("could not read the keypoints of " + id + " from local.f32");
     vector<Keypoint> kps(r.m);
+    // each row is [x, y, size, angle, 128 RootSIFT]; we keep x/y and the descriptor, skip size/angle
     for (uint32_t k = 0; k < r.m; ++k) {
         const float* row = buf.data() + (size_t)k * LOCAL_COLS;
         kps[k].x = row[0];
@@ -122,6 +134,7 @@ vector<Keypoint> Cache::keypoints(const string& id) const {
     return kps;
 }
 
+// ]load a per-image global matrix (bovw or dino) and check it has one row per image
 Matrix Cache::global(const string& name, size_t cols) const {
     Matrix m = read_f32(dir_ + "/" + name + ".f32", cols);
     if (m.rows != images_.size())

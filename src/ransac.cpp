@@ -1,6 +1,10 @@
+// RANSAC homography estimation: repeatedly fit H from 4 random matches, keep the model with the
+// most inliers (reprojection error < tau), then refit on all inliers. See ransac_homography.
 #include "ransac.hpp"
 using namespace std;
 
+// height of triangle abc over its longest side; also returns that longest side length.
+// Small height means the three points are nearly collinear.
 static double triangle_height(const Point& a, const Point& b, const Point& c, double& longest) {
     // height over the longest side = 2 * area / longest side
     double ab = hypot(b.x - a.x, b.y - a.y);
@@ -11,6 +15,7 @@ static double triangle_height(const Point& a, const Point& b, const Point& c, do
     return longest > 0 ? twice_area / longest : 0.0;
 }
 
+// a 4-point set is unusable if any two points nearly coincide or any three are nearly collinear
 static bool degenerate_in_image(const array<Point,4>& pts) {
     // minimum distance and collinearity thresholds in pixels
     const double MIN_DIST = 1.0;
@@ -30,10 +35,12 @@ static bool degenerate_in_image(const array<Point,4>& pts) {
     return false;
 }
 
+// a sample is degenerate if it is degenerate in either image (no reliable homography from it)
 bool is_degenerate(const array<Point,4>& src, const array<Point,4>& dst) {
     return degenerate_in_image(src) || degenerate_in_image(dst);
 }
 
+// median of v (sorts a copy); 0 for an empty vector
 double compute_median(vector<double> v) {
     if (v.empty()) return 0.0;
     sort(v.begin(), v.end());
@@ -41,6 +48,7 @@ double compute_median(vector<double> v) {
     return (n % 2 == 1) ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2.0;
 }
 
+// distance in pixels between H*src (dehomogenized) and dst; inf if the point maps to infinity
 double reprojection_error(const Point& src, const Point& dst, const Homography& H) {
     double a = H(0,0)*src.x + H(0,1)*src.y + H(0,2);
     double b = H(1,0)*src.x + H(1,1)*src.y + H(1,2);
@@ -66,6 +74,10 @@ static void collect_inliers(const vector<Point>& src, const vector<Point>& dst, 
     }
 }
 
+// Estimate the query->candidate homography from the given matches.
+//   tau      inlier threshold (reprojection error in pixels)
+//   T_max    maximum iterations; p, adaptive: optional early stop (see below)
+// Returns the refitted model, its inliers and their errors; success=false if none is found.
 GeometricResult ransac_homography(const vector<Match>& matches,
                                   const vector<Keypoint>& qkps,
                                   const vector<Keypoint>& ckps,
@@ -74,6 +86,7 @@ GeometricResult ransac_homography(const vector<Match>& matches,
     const int M = matches.size();
     if (M < 4) return result; // not enough matches for a homography
 
+    // gather the pixel coordinates of each match's query and candidate keypoint
     vector<Point> src(M), dst(M);
     for (int i = 0; i < M; ++i) {
         src[i] = {qkps[matches[i].q].x, qkps[matches[i].q].y};
@@ -114,17 +127,19 @@ GeometricResult ransac_homography(const vector<Match>& matches,
         int count = indices.size();
         if (count == 0) continue;
         double median = compute_median(errors);
+        // keep this model if it has more inliers, or the same count with a smaller median error
         if (count > best_count || (count == best_count && median < best_median)) {
             best_count = count;
             best_median = median;
             best_indices = indices;
         }
 
-        // update iteration limit based on best inlier ratio
+        // adaptive stop: shrink the iteration budget as the best inlier ratio w grows.
+        // T = log(1 - p) / log(1 - w^4) iterations give probability p of hitting an all-inlier sample.
         if (adaptive && best_count > 0) {
             double w = (double)best_count / M;
             if (w >= 1.0) break;
-            double w4 = pow(w, 4);
+            double w4 = pow(w, 4); // 4 independent inliers needed for one clean sample
             double denom = log1p(-w4);
             if (denom < 0) {
                 double T_new = ceil(log(1.0 - p) / denom);

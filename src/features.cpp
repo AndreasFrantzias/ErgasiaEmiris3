@@ -10,6 +10,7 @@
 #include <stdexcept>
 using namespace std;
 
+// detect up to S SIFT keypoints and return RootSIFT descriptors(one row per kept keypoint)
 ImageFeatures extract_rootsift(const string& path, int S) {
     cv::Mat img = cv::imread(path, cv::IMREAD_GRAYSCALE);
     if (img.empty()) throw runtime_error("could not read image " + path);
@@ -35,19 +36,22 @@ ImageFeatures extract_rootsift(const string& path, int S) {
         f.rows.push_back(kps[i].pt.x);
         f.rows.push_back(kps[i].pt.y);
         f.rows.push_back(kps[i].size);
-        f.rows.push_back(kps[i].angle * (float)(M_PI / 180.0));
-        for (int j = 0; j < 128; ++j) f.rows.push_back((float)sqrt(d[j] / sum)); // RootSIFT
+        f.rows.push_back(kps[i].angle * (float)(M_PI / 180.0)); // store angle in radians
+        // RootSIFT = sqrt of the L1-normalised descriptor; L2 distance on it ~ Hellinger on SIFT
+        for (int j = 0; j < 128; ++j) f.rows.push_back((float)sqrt(d[j] / sum));
     }
     return f;
 }
 
+//bag-of-visual-words: hard-assign each descriptor to its nearest vocabulary word
 vector<float> bovw_histogram(const vector<float>& rows, const Matrix& vocab) {
     vector<float> h(vocab.rows, 0.0f);
+    //count words, then L2-normalise the histogram (one bin per word)
     for (size_t r = 0; r < rows.size() / LOCAL_COLS; ++r) {
-        const float* d = rows.data() + r * LOCAL_COLS + 4;
+        const float* d = rows.data() + r * LOCAL_COLS + 4; // +4: skip x/y/size/angle, point at the descriptor
         size_t best = 0;
         float best_dist = numeric_limits<float>::max();
-        for (size_t w = 0; w < vocab.rows; ++w) {
+        for (size_t w = 0; w < vocab.rows; ++w) { // nearest word by squared L2 distance
             const float* c = vocab.row(w);
             float dist = 0;
             for (int j = 0; j < 128; ++j) { float x = d[j] - c[j]; dist += x * x; }
@@ -61,6 +65,7 @@ vector<float> bovw_histogram(const vector<float>& rows, const Matrix& vocab) {
     return h;
 }
 
+//wrap s in single quotes for a POSIX shell
 string shell_quote(const string& s) {
     string q = "'";
     for (char c : s) q += (c == '\'') ? string("'\\''") : string(1, c);
