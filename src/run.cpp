@@ -34,8 +34,7 @@ static string na(double v, bool defined) {
     return s.str();
 }
 
-// ---------- matching ----------
-
+//matching 
 static void write_matches(ofstream& out, const Pair& p, const PairMatches& pm) {
     out << p.q << '\t' << p.t << '\t' << pm.matches.size() << '\t' << fixed << setprecision(3) << pm.ms;
     out.unsetf(ios::floatfield);
@@ -63,7 +62,7 @@ static MatchTable classic_matches(const Cache& cache, const vector<Pair>& pairs,
     return table;
 }
 
-// Reads classic.tsv / lg.tsv: exactly one record per requested pair, indices within each image's points
+//reads classic.tsv / lg.tsv: exactly one record per requested pair, indices within each image's points
 static MatchTable read_matches(const Cache& cache, const vector<Pair>& pairs, const string& path) {
     set<pair<string, string>> requested;
     for (const Pair& p : pairs) requested.insert({p.q, p.t});
@@ -114,8 +113,7 @@ static array<MatchTable, 2> match_all(const Cache& cache, const vector<Pair>& pa
     return {read_matches(cache, pairs, a.out + "/classic.tsv"), read_matches(cache, pairs, a.out + "/lg.tsv")};
 }
 
-// ---------- geometry ----------
-
+//geometry
 static Homography load_gt_homography(const string& target_path) {
     // HPatches: <seq>/j.ppm -> <seq>/H_1_j
     fs::path p(target_path);
@@ -147,8 +145,7 @@ static GeometricResult verify_pair(const vector<Match>& m, const vector<Keypoint
     return g;
 }
 
-// ---------- fixed mode ----------
-
+//fixed mode
 static void run_fixed(const Cache& cache, const vector<string>& seqs, const Args& a) {
     vector<Pair> pairs;
     for (const auto& seq : seqs)
@@ -195,8 +192,7 @@ static void run_fixed(const Cache& cache, const vector<string>& seqs, const Args
     }
 }
 
-// ---------- retrieval mode ----------
-
+//retrieval mode 
 static unique_ptr<SearchMethod> make_index(const Args& a) {
     switch (a.method) {
         case Method::LSH: return make_unique<LSHSearch>(a.L, a.k, (float)a.w, a.seed);
